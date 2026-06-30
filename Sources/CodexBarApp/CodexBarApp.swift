@@ -21,6 +21,12 @@ struct CodexBarApp: App {
             MenuBarStatusView(rows: rows)
                 .task {
                     await store.refresh()
+                    while !Task.isCancelled {
+                        try? await Task.sleep(for: .seconds(60))
+                        if !Task.isCancelled {
+                            await store.refresh()
+                        }
+                    }
                 }
         }
         .menuBarExtraStyle(.menu)
