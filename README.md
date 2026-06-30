@@ -26,8 +26,14 @@ swift test
 
 ## Run
 
+Build and launch CodexBar as a proper macOS `.app` (no Terminal window, no Dock icon):
+
 ```bash
-swift run CodexBarApp
+./scripts/run.sh
 ```
+
+`scripts/run.sh` builds the executable, packages it into `build/CodexBar.app` with `LSUIElement` set (so it runs as a background agent app), ad-hoc signs it, and opens it.
+
+Avoid `swift run CodexBarApp` for normal use: the bare executable runs unbundled, which opens a Terminal window and does not install the menu bar item reliably.
 
 The app runs as an accessory menu bar app and does not write to Codex state, logs, auth files, or caches.
