@@ -21,13 +21,16 @@ import Testing
     """.data(using: .utf8)!
 
     let snapshot = try UsageSnapshot.decode(from: json)
+    let dateFormatter = ISO8601DateFormatter()
 
     #expect(snapshot.primary.usedPercent == 3)
     #expect(snapshot.primary.remainingPercent == 97)
     #expect(snapshot.primary.windowMinutes == 300)
+    #expect(snapshot.primary.resetDate == dateFormatter.date(from: "2026-07-01T13:08:00Z")!)
     #expect(snapshot.secondary.usedPercent == 49)
     #expect(snapshot.secondary.remainingPercent == 51)
     #expect(snapshot.secondary.windowMinutes == 10080)
+    #expect(snapshot.secondary.resetDate == dateFormatter.date(from: "2026-07-07T00:00:00Z")!)
 }
 
 @Test func clampsRemainingPercentToValidRange() {
