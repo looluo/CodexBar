@@ -29,20 +29,12 @@ public struct UsageSnapshot: Equatable, Sendable {
 
     public static func decode(from data: Data, fetchedAt: Date = Date()) throws -> UsageSnapshot {
         let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        decoder.dateDecodingStrategy = .secondsSince1970
         let response = try decoder.decode(WhamUsageResponse.self, from: data)
 
         return UsageSnapshot(
-            primary: UsageWindow(
-                usedPercent: response.rateLimit.primaryWindow.usedPercent,
-                windowMinutes: response.rateLimit.primaryWindow.windowMinutes,
-                resetDate: response.rateLimit.primaryWindow.resetsAt
-            ),
-            secondary: UsageWindow(
-                usedPercent: response.rateLimit.secondaryWindow.usedPercent,
-                windowMinutes: response.rateLimit.secondaryWindow.windowMinutes,
-                resetDate: response.rateLimit.secondaryWindow.resetsAt
-            ),
+            primary: response.rateLimit.primaryWindow.usageWindow(),
+            secondary: response.rateLimit.secondaryWindow.usageWindow(),
             fetchedAt: fetchedAt
         )
     }
@@ -68,12 +60,20 @@ private struct RateLimit: Decodable {
 
 private struct RateLimitWindow: Decodable {
     let usedPercent: Int
-    let windowMinutes: Int
-    let resetsAt: Date
+    let limitWindowSeconds: Int
+    let resetAt: Date
 
     enum CodingKeys: String, CodingKey {
         case usedPercent = "used_percent"
-        case windowMinutes = "window_minutes"
-        case resetsAt = "resets_at"
+        case limitWindowSeconds = "limit_window_seconds"
+        case resetAt = "reset_at"
+    }
+
+    func usageWindow() -> UsageWindow {
+        UsageWindow(
+            usedPercent: usedPercent,
+            windowMinutes: limitWindowSeconds / 60,
+            resetDate: resetAt
+        )
     }
 }

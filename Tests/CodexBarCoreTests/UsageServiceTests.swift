@@ -25,13 +25,13 @@ import Testing
       "rate_limit": {
         "primary_window": {
           "used_percent": 3,
-          "window_minutes": 300,
-          "resets_at": "2026-07-01T13:08:00Z"
+          "limit_window_seconds": 18000,
+          "reset_at": 1782911280
         },
         "secondary_window": {
           "used_percent": 49,
-          "window_minutes": 10080,
-          "resets_at": "2026-07-07T00:00:00Z"
+          "limit_window_seconds": 604800,
+          "reset_at": 1783382400
         }
       }
     }
