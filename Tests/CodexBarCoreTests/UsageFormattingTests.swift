@@ -24,3 +24,30 @@ import Testing
     #expect(UsageFormatter.unavailableRows.primary == "--%, --:--")
     #expect(UsageFormatter.unavailableRows.secondary == "--%, --/--")
 }
+
+@Test func formatsGaugeRowsFromUsedAndRemainingPercentages() {
+    let snapshot = UsageSnapshot(
+        primary: UsageWindow(usedPercent: 48, windowMinutes: 300, resetDate: Date(timeIntervalSince1970: 0)),
+        secondary: UsageWindow(usedPercent: 58, windowMinutes: 10080, resetDate: Date(timeIntervalSince1970: 0)),
+        fetchedAt: Date(timeIntervalSince1970: 0)
+    )
+    let formatter = UsageFormatter()
+
+    let rows = formatter.gaugeRows(for: snapshot)
+
+    #expect(rows.primary.label == "5h")
+    #expect(rows.primary.remainingPercent == 52)
+    #expect(rows.primary.activeSegments == 2)
+    #expect(rows.secondary.label == "7d")
+    #expect(rows.secondary.remainingPercent == 42)
+    #expect(rows.secondary.activeSegments == 3)
+}
+
+@Test func unavailableGaugeRowsUseZeroSegmentsAndUnknownPercentages() {
+    #expect(UsageFormatter.unavailableGaugeRows.primary.label == "5h")
+    #expect(UsageFormatter.unavailableGaugeRows.primary.remainingText == "--%")
+    #expect(UsageFormatter.unavailableGaugeRows.primary.activeSegments == 0)
+    #expect(UsageFormatter.unavailableGaugeRows.secondary.label == "7d")
+    #expect(UsageFormatter.unavailableGaugeRows.secondary.remainingText == "--%")
+    #expect(UsageFormatter.unavailableGaugeRows.secondary.activeSegments == 0)
+}

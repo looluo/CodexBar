@@ -2,7 +2,7 @@ import AppKit
 import CodexBarCore
 
 /// Owns the menu bar item: a custom status-item label (Agent Loop icon plus two
-/// usage rows) drawn as a single template image, and a native `NSMenu` dropdown.
+/// usage rows) drawn as a single image, and a native `NSMenu` dropdown.
 ///
 /// SwiftUI `MenuBarExtra` cannot render a multi-row custom label together with a
 /// native menu, so this controller uses AppKit's `NSStatusItem` directly, which
@@ -10,10 +10,33 @@ import CodexBarCore
 /// menu bar control").
 @MainActor
 final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private enum DisplayStyle: String, CaseIterable {
+        case text
+        case gauge
+
+        var title: String {
+            switch self {
+            case .text: return "Text"
+            case .gauge: return "Gauge"
+            }
+        }
+    }
+
+    private static let displayStyleDefaultsKey = "displayStyle"
+
     private var statusItem: NSStatusItem!
     private let store = UsageStore()
     private let formatter = UsageFormatter()
     private var refreshTask: Task<Void, Never>?
+    private var displayStyle: DisplayStyle {
+        get {
+            let rawValue = UserDefaults.standard.string(forKey: Self.displayStyleDefaultsKey)
+            return rawValue.flatMap(DisplayStyle.init(rawValue:)) ?? .text
+        }
+        set {
+            UserDefaults.standard.set(newValue.rawValue, forKey: Self.displayStyleDefaultsKey)
+        }
+    }
 
     // MARK: NSApplicationDelegate
 
@@ -54,14 +77,38 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    @objc private func setTextDisplayStyle() {
+        setDisplayStyle(.text)
+    }
+
+    @objc private func setGaugeDisplayStyle() {
+        setDisplayStyle(.gauge)
+    }
+
+    private func setDisplayStyle(_ style: DisplayStyle) {
+        displayStyle = style
+        updateLabel()
+    }
+
     private func updateLabel() {
-        let rows: UsageMenuRows
-        if let snapshot = store.state.snapshot {
-            rows = formatter.menuRows(for: snapshot)
-        } else {
-            rows = UsageFormatter.unavailableRows
+        switch displayStyle {
+        case .text:
+            let rows: UsageMenuRows
+            if let snapshot = store.state.snapshot {
+                rows = formatter.menuRows(for: snapshot)
+            } else {
+                rows = UsageFormatter.unavailableRows
+            }
+            statusItem.button?.image = Self.textLabelImage(rows: rows)
+        case .gauge:
+            let rows: UsageGaugeRows
+            if let snapshot = store.state.snapshot {
+                rows = formatter.gaugeRows(for: snapshot)
+            } else {
+                rows = UsageFormatter.unavailableGaugeRows
+            }
+            statusItem.button?.image = Self.gaugeLabelImage(rows: rows)
         }
-        statusItem.button?.image = Self.labelImage(rows: rows)
         statusItem.button?.imagePosition = .imageOnly
     }
 
@@ -73,6 +120,17 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let refreshItem = NSMenuItem(title: "Refresh", action: #selector(refreshNow), keyEquivalent: "r")
         refreshItem.target = self
         menu.addItem(refreshItem)
+
+        let displayMenu = NSMenu()
+        for style in DisplayStyle.allCases {
+            let item = NSMenuItem(title: style.title, action: selector(for: style), keyEquivalent: "")
+            item.target = self
+            item.state = displayStyle == style ? .on : .off
+            displayMenu.addItem(item)
+        }
+        let displayItem = NSMenuItem(title: "Display Style", action: nil, keyEquivalent: "")
+        displayItem.submenu = displayMenu
+        menu.addItem(displayItem)
 
         menu.addItem(.separator())
 
@@ -113,19 +171,27 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(quitItem)
     }
 
-    // MARK: Label image (icon + two rows)
+    private func selector(for style: DisplayStyle) -> Selector {
+        switch style {
+        case .text: return #selector(setTextDisplayStyle)
+        case .gauge: return #selector(setGaugeDisplayStyle)
+        }
+    }
 
-    private static func labelImage(rows: UsageMenuRows) -> NSImage {
+    // MARK: Label images (icon + two rows)
+
+    private static func textLabelImage(rows: UsageMenuRows) -> NSImage {
         let font = NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .semibold)
+        let foregroundColor = menuBarForegroundColor()
         let leftAttributes: [NSAttributedString.Key: Any] = [
             .font: font,
-            .foregroundColor: NSColor.black
+            .foregroundColor: foregroundColor
         ]
         let rightStyle = NSMutableParagraphStyle()
         rightStyle.alignment = .right
         let rightAttributes: [NSAttributedString.Key: Any] = [
             .font: font,
-            .foregroundColor: NSColor.black,
+            .foregroundColor: foregroundColor,
             .paragraphStyle: rightStyle
         ]
 
@@ -153,7 +219,94 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let width = leadingPadding + iconSize + iconTextGap + textWidth + trailingPadding
         let height = barThickness
 
-        // Render at 2x for retina crispness.
+        let image = drawLabelImage(width: width, height: height) {
+            let iconY = round((height - iconSize) / 2)
+            let iconRect = NSRect(x: leadingPadding, y: iconY, width: iconSize, height: iconSize)
+            drawAgentLoopIcon(in: iconRect, color: foregroundColor)
+
+            let textX = leadingPadding + iconSize + iconTextGap
+            let textBlockY = round((height - textBlockHeight) / 2)
+            let percentRectX = textX
+            let restRectX = textX + percentWidth
+            let primaryPercentRect = NSRect(x: percentRectX, y: textBlockY + lineHeight + textGap, width: percentWidth, height: lineHeight)
+            let secondaryPercentRect = NSRect(x: percentRectX, y: textBlockY, width: percentWidth, height: lineHeight)
+            let primaryRestRect = NSRect(x: restRectX, y: textBlockY + lineHeight + textGap, width: restWidth, height: lineHeight)
+            let secondaryRestRect = NSRect(x: restRectX, y: textBlockY, width: restWidth, height: lineHeight)
+            primaryPercent.draw(in: primaryPercentRect)
+            secondaryPercent.draw(in: secondaryPercentRect)
+            primaryRest.draw(in: primaryRestRect)
+            secondaryRest.draw(in: secondaryRestRect)
+        }
+        image.isTemplate = false
+        return image
+    }
+
+    private static func gaugeLabelImage(rows: UsageGaugeRows) -> NSImage {
+        let foregroundColor = menuBarForegroundColor()
+        let labelFont = NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .semibold)
+        let percentFont = NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .semibold)
+        let labelAttributes: [NSAttributedString.Key: Any] = [
+            .font: labelFont,
+            .foregroundColor: foregroundColor
+        ]
+        let percentStyle = NSMutableParagraphStyle()
+        percentStyle.alignment = .right
+        let percentAttributes: [NSAttributedString.Key: Any] = [
+            .font: percentFont,
+            .foregroundColor: foregroundColor,
+            .paragraphStyle: percentStyle
+        ]
+
+        let primaryLabel = NSAttributedString(string: rows.primary.label, attributes: labelAttributes)
+        let secondaryLabel = NSAttributedString(string: rows.secondary.label, attributes: labelAttributes)
+        let primaryPercent = NSAttributedString(string: rows.primary.remainingText, attributes: percentAttributes)
+        let secondaryPercent = NSAttributedString(string: rows.secondary.remainingText, attributes: percentAttributes)
+
+        let labelWidth = ceil(max(primaryLabel.size().width, secondaryLabel.size().width))
+        let percentWidth = ceil(max(primaryPercent.size().width, secondaryPercent.size().width))
+        let lineHeight = ceil(max(primaryLabel.size().height, primaryPercent.size().height))
+        let textGap: CGFloat = 1
+        let rowBlockHeight = lineHeight * 2 + textGap
+        let segmentWidth: CGFloat = 3
+        let segmentHeight: CGFloat = 8
+        let segmentGap: CGFloat = 2
+        let segmentCount = 5
+        let segmentsWidth = CGFloat(segmentCount) * segmentWidth + CGFloat(segmentCount - 1) * segmentGap
+
+        let barThickness = NSStatusBar.system.thickness
+        let iconSize = round(min(14, barThickness - 8))
+        let leadingPadding: CGFloat = 5
+        let iconTextGap: CGFloat = 5
+        let labelSegmentGap: CGFloat = 6
+        let segmentPercentGap: CGFloat = 6
+        let trailingPadding: CGFloat = 6
+        let width = leadingPadding + iconSize + iconTextGap + labelWidth + labelSegmentGap + segmentsWidth + segmentPercentGap + percentWidth + trailingPadding
+        let height = barThickness
+
+        let image = drawLabelImage(width: width, height: height) {
+            let iconY = round((height - iconSize) / 2)
+            let iconRect = NSRect(x: leadingPadding, y: iconY, width: iconSize, height: iconSize)
+            drawAgentLoopIcon(in: iconRect, color: foregroundColor)
+
+            let blockY = round((height - rowBlockHeight) / 2)
+            let labelX = leadingPadding + iconSize + iconTextGap
+            let segmentsX = labelX + labelWidth + labelSegmentGap
+            let percentX = segmentsX + segmentsWidth + segmentPercentGap
+            let primaryY = blockY + lineHeight + textGap
+            let secondaryY = blockY
+
+            primaryLabel.draw(in: NSRect(x: labelX, y: primaryY, width: labelWidth, height: lineHeight))
+            secondaryLabel.draw(in: NSRect(x: labelX, y: secondaryY, width: labelWidth, height: lineHeight))
+            drawSegments(activeCount: rows.primary.activeSegments, x: segmentsX, centerY: primaryY + lineHeight / 2, segmentWidth: segmentWidth, segmentHeight: segmentHeight, segmentGap: segmentGap, foregroundColor: foregroundColor)
+            drawSegments(activeCount: rows.secondary.activeSegments, x: segmentsX, centerY: secondaryY + lineHeight / 2, segmentWidth: segmentWidth, segmentHeight: segmentHeight, segmentGap: segmentGap, foregroundColor: foregroundColor)
+            primaryPercent.draw(in: NSRect(x: percentX, y: primaryY, width: percentWidth, height: lineHeight))
+            secondaryPercent.draw(in: NSRect(x: percentX, y: secondaryY, width: percentWidth, height: lineHeight))
+        }
+        image.isTemplate = false
+        return image
+    }
+
+    private static func drawLabelImage(width: CGFloat, height: CGFloat, draw: () -> Void) -> NSImage {
         let scale: CGFloat = 2
         let rep = NSBitmapImageRep(
             bitmapDataPlanes: nil,
@@ -171,36 +324,13 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-
-        // Transparent background.
         NSColor.clear.setFill()
         NSBezierPath(rect: NSRect(x: 0, y: 0, width: width, height: height)).fill()
-
-        // Icon, vertically centered.
-        let iconY = round((height - iconSize) / 2)
-        let iconRect = NSRect(x: leadingPadding, y: iconY, width: iconSize, height: iconSize)
-        drawAgentLoopIcon(in: iconRect)
-
-        // Two text rows, vertically centered as a block (primary above secondary).
-        // Percentages are right-aligned so the '%' lines up; the remainder follows left-aligned.
-        let textX = leadingPadding + iconSize + iconTextGap
-        let textBlockY = round((height - textBlockHeight) / 2)
-        let percentRectX = textX
-        let restRectX = textX + percentWidth
-        let primaryPercentRect = NSRect(x: percentRectX, y: textBlockY + lineHeight + textGap, width: percentWidth, height: lineHeight)
-        let secondaryPercentRect = NSRect(x: percentRectX, y: textBlockY, width: percentWidth, height: lineHeight)
-        let primaryRestRect = NSRect(x: restRectX, y: textBlockY + lineHeight + textGap, width: restWidth, height: lineHeight)
-        let secondaryRestRect = NSRect(x: restRectX, y: textBlockY, width: restWidth, height: lineHeight)
-        primaryPercent.draw(in: primaryPercentRect)
-        secondaryPercent.draw(in: secondaryPercentRect)
-        primaryRest.draw(in: primaryRestRect)
-        secondaryRest.draw(in: secondaryRestRect)
-
+        draw()
         NSGraphicsContext.restoreGraphicsState()
 
         let image = NSImage(size: NSSize(width: width, height: height))
         image.addRepresentation(rep)
-        image.isTemplate = true
         return image
     }
 
@@ -213,29 +343,46 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return (row, "")
     }
 
-    private static func drawAgentLoopIcon(in rect: NSRect) {
-        let lineWidth: CGFloat = 1.4
-        NSColor.black.setStroke()
+    private static func drawSegments(
+        activeCount: Int,
+        x: CGFloat,
+        centerY: CGFloat,
+        segmentWidth: CGFloat,
+        segmentHeight: CGFloat,
+        segmentGap: CGFloat,
+        foregroundColor: NSColor
+    ) {
+        let activeColor = NSColor.systemOrange
+        let inactiveColor = foregroundColor.withAlphaComponent(0.22)
+        for index in 0..<5 {
+            let rect = NSRect(
+                x: x + CGFloat(index) * (segmentWidth + segmentGap),
+                y: round(centerY - segmentHeight / 2),
+                width: segmentWidth,
+                height: segmentHeight
+            )
+            (index < activeCount ? activeColor : inactiveColor).setFill()
+            NSBezierPath(roundedRect: rect, xRadius: segmentWidth / 2, yRadius: segmentWidth / 2).fill()
+        }
+    }
 
-        // Rounded square outline.
+    private static func drawAgentLoopIcon(in rect: NSRect, color: NSColor) {
+        let lineWidth: CGFloat = 1.4
+        color.setStroke()
+
         let inset = lineWidth / 2
         let outline = NSBezierPath(roundedRect: rect.insetBy(dx: inset, dy: inset), xRadius: 3, yRadius: 3)
         outline.lineWidth = lineWidth
         outline.stroke()
 
-        // Inner open-ring arc (suggests an agent loop).
         let arcInset = rect.width * 0.26
         let arcRect = rect.insetBy(dx: arcInset, dy: arcInset)
         let center = NSPoint(x: arcRect.midX, y: arcRect.midY)
         let radius = arcRect.width / 2
-        // Inner open ring with its gap at the bottom-left (225° in standard
-        // cartesian, y-up — the same orientation the text rows render in).
-        // Drawn as a sampled polyline so the gap direction is pure math and not
-        // at the mercy of NSBezierPath.appendArc's clockwise convention.
         let gapCenterDeg: CGFloat = 225
         let gapHalfDeg: CGFloat = 48
-        let startDeg = gapCenterDeg + gapHalfDeg              // 273°
-        let endDeg = gapCenterDeg - gapHalfDeg + 360          // 537° (wrap, long way around)
+        let startDeg = gapCenterDeg + gapHalfDeg
+        let endDeg = gapCenterDeg - gapHalfDeg + 360
         let steps = 56
         let ring = NSBezierPath()
         for i in 0...steps {
@@ -248,5 +395,10 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ring.lineWidth = lineWidth
         ring.lineCapStyle = .round
         ring.stroke()
+    }
+
+    private static func menuBarForegroundColor() -> NSColor {
+        let appearance = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua])
+        return appearance == .darkAqua ? .white : .black
     }
 }

@@ -5,8 +5,30 @@ public struct UsageMenuRows: Equatable, Sendable {
     public let secondary: String
 }
 
+public struct UsageGaugeRows: Equatable, Sendable {
+    public let primary: UsageGaugeRow
+    public let secondary: UsageGaugeRow
+}
+
+public struct UsageGaugeRow: Equatable, Sendable {
+    public let label: String
+    public let remainingPercent: Int?
+    public let activeSegments: Int
+
+    public var remainingText: String {
+        if let remainingPercent {
+            return "\(remainingPercent)%"
+        }
+        return "--%"
+    }
+}
+
 public struct UsageFormatter: Sendable {
     public static let unavailableRows = UsageMenuRows(primary: "--%, --:--", secondary: "--%, --/--")
+    public static let unavailableGaugeRows = UsageGaugeRows(
+        primary: UsageGaugeRow(label: "5h", remainingPercent: nil, activeSegments: 0),
+        secondary: UsageGaugeRow(label: "7d", remainingPercent: nil, activeSegments: 0)
+    )
 
     private let calendar: Calendar
     private let timeZone: TimeZone
@@ -23,6 +45,25 @@ public struct UsageFormatter: Sendable {
             primary: "\(snapshot.primary.remainingPercent)%, \(timeString(from: snapshot.primary.resetDate))",
             secondary: "\(snapshot.secondary.remainingPercent)%, \(dateString(from: snapshot.secondary.resetDate))"
         )
+    }
+
+    public func gaugeRows(for snapshot: UsageSnapshot) -> UsageGaugeRows {
+        UsageGaugeRows(
+            primary: UsageGaugeRow(
+                label: "5h",
+                remainingPercent: snapshot.primary.remainingPercent,
+                activeSegments: activeSegments(forUsedPercent: snapshot.primary.usedPercent)
+            ),
+            secondary: UsageGaugeRow(
+                label: "7d",
+                remainingPercent: snapshot.secondary.remainingPercent,
+                activeSegments: activeSegments(forUsedPercent: snapshot.secondary.usedPercent)
+            )
+        )
+    }
+
+    private func activeSegments(forUsedPercent usedPercent: Int) -> Int {
+        max(0, min(5, Int((Double(usedPercent) / 20.0).rounded())))
     }
 
     private func timeString(from date: Date) -> String {
