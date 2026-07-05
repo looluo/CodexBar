@@ -398,7 +398,6 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private static func menuBarForegroundColor() -> NSColor {
-        let appearance = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua])
-        return appearance == .darkAqua ? .white : .black
+        .white
     }
 }

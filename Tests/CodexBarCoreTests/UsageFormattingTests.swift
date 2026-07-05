@@ -37,10 +37,10 @@ import Testing
 
     #expect(rows.primary.label == "5h")
     #expect(rows.primary.remainingPercent == 52)
-    #expect(rows.primary.activeSegments == 2)
+    #expect(rows.primary.activeSegments == 3)
     #expect(rows.secondary.label == "7d")
     #expect(rows.secondary.remainingPercent == 42)
-    #expect(rows.secondary.activeSegments == 3)
+    #expect(rows.secondary.activeSegments == 2)
 }
 
 @Test func unavailableGaugeRowsUseZeroSegmentsAndUnknownPercentages() {

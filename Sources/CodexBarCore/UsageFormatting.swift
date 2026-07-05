@@ -52,18 +52,18 @@ public struct UsageFormatter: Sendable {
             primary: UsageGaugeRow(
                 label: "5h",
                 remainingPercent: snapshot.primary.remainingPercent,
-                activeSegments: activeSegments(forUsedPercent: snapshot.primary.usedPercent)
+                activeSegments: activeSegments(forRemainingPercent: snapshot.primary.remainingPercent)
             ),
             secondary: UsageGaugeRow(
                 label: "7d",
                 remainingPercent: snapshot.secondary.remainingPercent,
-                activeSegments: activeSegments(forUsedPercent: snapshot.secondary.usedPercent)
+                activeSegments: activeSegments(forRemainingPercent: snapshot.secondary.remainingPercent)
             )
         )
     }
 
-    private func activeSegments(forUsedPercent usedPercent: Int) -> Int {
-        max(0, min(5, Int((Double(usedPercent) / 20.0).rounded())))
+    private func activeSegments(forRemainingPercent remainingPercent: Int) -> Int {
+        max(0, min(5, Int((Double(remainingPercent) / 20.0).rounded())))
     }
 
     private func timeString(from date: Date) -> String {
